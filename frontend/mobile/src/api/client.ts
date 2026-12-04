@@ -1,4 +1,4 @@
-export const USE_MOCK = false;
+export const USE_MOCK = true;
 export const BASE_URL = "http://192.168.1.162:8000";
 
 export type AnalysisType = "voice" | "sms" | "url";
