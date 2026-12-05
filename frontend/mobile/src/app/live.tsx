@@ -1,23 +1,39 @@
 import { useEffect, useRef, useState } from "react";
-import { View, Text, Pressable, StyleSheet, Animated, Alert } from "react-native";
+import {
+  View,
+  Text,
+  Pressable,
+  StyleSheet,
+  Animated,
+  Alert,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { useAudioRecorder, AudioModule, RecordingPresets, setAudioModeAsync } from "expo-audio";
+import { useAudioRecorder, AudioModule, setAudioModeAsync } from "expo-audio";
 import MicButton from "../components/MicButton";
 import BottomNav from "../components/BottomNav";
 import Glass from "../components/Glass";
 import { BackIcon } from "../components/Icons";
 import { COLORS } from "../theme";
+import {
+  CHUNK_MS,
+  CHUNK_OPTIONS,
+  newSessionId,
+  sendVoiceChunk,
+} from "../api/voiceChunk";
 
 function formatTime(sec: number) {
   return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 }
 
 export default function Live() {
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder(CHUNK_OPTIONS);
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [sentCount, setSentCount] = useState(0);
+  const [lastText, setLastText] = useState("");
   const pulse = useRef(new Animated.Value(1)).current;
+  const runningRef = useRef(false); // 정지 버튼을 누르면 false → 반복이 멈춤
 
   useEffect(() => {
     if (!isRecording) return;
@@ -32,30 +48,88 @@ export default function Live() {
     }
     const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(pulse, { toValue: 1.06, duration: 1000, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 1, duration: 1000, useNativeDriver: true }),
-      ])
+        Animated.timing(pulse, {
+          toValue: 1.06,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ]),
     );
     loop.start();
     return () => loop.stop();
   }, [isRecording]);
 
+  // 화면을 나가면 반복 멈추기
+  useEffect(
+    () => () => {
+      runningRef.current = false;
+    },
+    [],
+  );
+
+  // 3초 기다리되, 정지를 누르면 바로 깨어나기
+  const waitChunk = async () => {
+    const start = Date.now();
+    while (runningRef.current && Date.now() - start < CHUNK_MS) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+
+  // 녹음 → 3초 → 끊기 → 보내기 → 다시 녹음 … 반복
+  const recordLoop = async () => {
+    const sessionId = newSessionId();
+    let index = 0;
+    while (runningRef.current) {
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+      await waitChunk();
+      await recorder.stop();
+
+      const uri = recorder.uri;
+      const isLast = !runningRef.current;
+      const myIndex = index++;
+      if (uri) {
+        // 기다리지 않고 보내기 → 바로 다음 녹음 시작 (끊기는 시간 최소화)
+        sendVoiceChunk(sessionId, myIndex, uri, isLast)
+          .then((r) => {
+            setSentCount((c) => c + 1);
+            if (r.text) setLastText(r.text);
+          })
+          .catch((e) => console.warn(e));
+      }
+    }
+  };
+
   const toggleRecording = async () => {
     if (isRecording) {
-      await recorder.stop();
+      runningRef.current = false; // 지금 녹음 중인 조각까지 보내고 멈춤
       setIsRecording(false);
       return;
     }
     const { granted } = await AudioModule.requestRecordingPermissionsAsync();
     if (!granted) {
-      Alert.alert("마이크 권한이 필요해요", "설정에서 마이크 권한을 허용해 주세요.");
+      Alert.alert(
+        "마이크 권한이 필요해요",
+        "설정에서 마이크 권한을 허용해 주세요.",
+      );
       return;
     }
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
-    await recorder.prepareToRecordAsync();
-    recorder.record();
     setSeconds(0);
+    setSentCount(0);
+    setLastText("");
+    runningRef.current = true;
     setIsRecording(true);
+    recordLoop().catch((e) => {
+      console.warn(e);
+      runningRef.current = false;
+      setIsRecording(false);
+    });
   };
 
   return (
@@ -68,7 +142,9 @@ export default function Live() {
         </Pressable>
         <Glass kind="pill">
           <Text style={styles.pillText}>
-            {isRecording ? `Listening...  ${formatTime(seconds)}` : "Listening..."}
+            {isRecording
+              ? `Listening...  ${formatTime(seconds)}`
+              : "Listening..."}
           </Text>
         </Glass>
       </View>
@@ -81,7 +157,15 @@ export default function Live() {
         <Text style={styles.title}>
           {isRecording ? "통화 녹음 중입니다." : "마이크를 눌러 시작하세요"}
         </Text>
-        <Text style={styles.subtitle}>스피커폰을 켜고 휴대폰을 가까이 대주세요.</Text>
+        <Text style={styles.subtitle}>
+          스피커폰을 켜고 휴대폰을 가까이 대주세요.
+        </Text>
+        {/* 임시 확인용: 결과 화면 디자인 나오면 교체 */}
+        {sentCount > 0 && (
+          <Text style={styles.debug}>
+            보낸 조각 {sentCount}개{lastText ? `  ·  ${lastText}` : ""}
+          </Text>
+        )}
       </View>
 
       <View style={styles.bottom}>
@@ -93,18 +177,32 @@ export default function Live() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
-  top: { flexDirection: "row", alignItems: "center", gap: 19, paddingLeft: 33, marginTop: 20 },
+  top: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 19,
+    paddingLeft: 33,
+    marginTop: 20,
+  },
   // 피그마 Listening: 검정 + #F56969 20% → #311515, 그림자 Y4 Blur4 25%
   pillText: {
     fontSize: 15,
     color: "#311515",
+    paddingVertical: 8,
+    paddingHorizontal: 6,
     textShadowColor: "rgba(0,0,0,0.25)",
     textShadowOffset: { width: 0, height: 4 },
     textShadowRadius: 4,
   },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 30 },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingTop: 30,
+  },
   texts: { alignItems: "center", gap: 14, paddingBottom: 64 },
   title: { fontSize: 20, fontWeight: "600", color: COLORS.text },
   subtitle: { fontSize: 14, color: "#A8A8A8" },
+  debug: { fontSize: 12, color: COLORS.icon },
   bottom: { paddingBottom: 22 },
 });

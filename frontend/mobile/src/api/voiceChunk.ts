@@ -1,0 +1,74 @@
+import { RecordingOptions, IOSOutputFormat, AudioQuality } from "expo-audio";
+import { USE_MOCK, BASE_URL } from "./client";
+
+/*
+  [실시간 음성 전송 규칙 v1] 김도원
+  - 앱은 녹음하면서 CHUNK_MS(3초)마다 끊어서 파일 하나씩 보낸다.
+  - 주소: POST {BASE_URL}/api/voice/chunk   (multipart/form-data)
+      session_id  : 통화 1번(녹음 시작~정지)마다 새로 만드는 id
+      chunk_index : 0, 1, 2, ... 보낸 순서
+      is_last     : 마지막 조각이면 "true", 아니면 "false"
+      file        : 녹음 조각
+                    - iPhone: WAV, 16kHz, mono, 16bit (서버 pcm_s16le 16000Hz와 같은 형식)
+                    - Android: m4a(AAC) → 서버에서 변환 필요
+  - 응답(JSON): { text?: string, score?: number }
+      text  : 이 조각까지 새로 끝난 발화의 전사 (없으면 생략)
+      score : 지금까지의 위험 점수 0~1 (아직 없으면 생략)
+  - 발화 나누기(0.7초 침묵 / 최대 15초)는 서버가 조각을 이어 붙여서 한다.
+*/
+
+export const CHUNK_MS = 3000;
+
+export const CHUNK_OPTIONS: RecordingOptions = {
+  extension: ".wav",
+  sampleRate: 16000,
+  numberOfChannels: 1,
+  bitRate: 256000,
+  android: {
+    extension: ".m4a",
+    outputFormat: "mpeg4",
+    audioEncoder: "aac",
+  },
+  ios: {
+    extension: ".wav",
+    outputFormat: IOSOutputFormat.LINEARPCM,
+    audioQuality: AudioQuality.MAX,
+    linearPCMBitDepth: 16,
+    linearPCMIsBigEndian: false,
+    linearPCMIsFloat: false,
+  },
+  web: {},
+};
+
+export type ChunkResult = { text?: string; score?: number };
+
+export function newSessionId() {
+  return `call-${Date.now().toString(36)}`;
+}
+
+export async function sendVoiceChunk(
+  sessionId: string,
+  index: number,
+  uri: string,
+  isLast: boolean
+): Promise<ChunkResult> {
+  if (USE_MOCK) {
+    await new Promise((r) => setTimeout(r, 300));
+    return { text: `(테스트) ${index + 1}번째 조각 받음${isLast ? " · 끝" : ""}` };
+  }
+
+  const isWav = uri.endsWith(".wav");
+  const form = new FormData();
+  form.append("session_id", sessionId);
+  form.append("chunk_index", String(index));
+  form.append("is_last", String(isLast));
+  form.append("file", {
+    uri,
+    name: `${sessionId}_${index}${isWav ? ".wav" : ".m4a"}`,
+    type: isWav ? "audio/wav" : "audio/m4a",
+  } as any);
+
+  const res = await fetch(`${BASE_URL}/api/voice/chunk`, { method: "POST", body: form });
+  if (!res.ok) throw new Error(`chunk ${index} 전송 실패: ${res.status}`);
+  return res.json();
+}
