@@ -1,3 +1,6 @@
+import { File } from "expo-file-system";
+import { fetch } from "expo/fetch";
+
 export const USE_MOCK = true;
 export const BASE_URL = "http://192.168.1.162:8000";
 
@@ -83,11 +86,7 @@ async function realRequest(type: AnalysisType, input: string | VoiceFile) {
   if (type === "voice") {
     const file = input as VoiceFile;
     const form = new FormData();
-    form.append("file", {
-      uri: file.uri,
-      name: file.name,
-      type: file.mimeType ?? "audio/mpeg",
-    } as any);
+    form.append("file", new File(file.uri));
     res = await fetch(`${BASE_URL}/api/voice`, { method: "POST", body: form });
   } else {
     const body = type === "sms" ? { text: input } : { url: input };
