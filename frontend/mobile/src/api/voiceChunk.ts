@@ -50,11 +50,19 @@ export async function sendVoiceChunk(
   sessionId: string,
   index: number,
   uri: string,
-  isLast: boolean
+  isLast: boolean,
 ): Promise<ChunkResult> {
   if (USE_MOCK) {
     await new Promise((r) => setTimeout(r, 300));
-    return { text: `(테스트) ${index + 1}번째 조각 받음${isLast ? " · 끝" : ""}` };
+    const MOCK_LINES = [
+      "여보세요, 서울중앙지검 수사관입니다.",
+      "고객님 명의로 대포통장이 개설되었습니다.",
+      "지금 바로 안전계좌로 이체하셔야 합니다.",
+    ];
+    return {
+      text:
+        index === 0 ? undefined : MOCK_LINES[(index - 1) % MOCK_LINES.length],
+    };
   }
 
   const isWav = uri.endsWith(".wav");
@@ -68,7 +76,10 @@ export async function sendVoiceChunk(
     type: isWav ? "audio/wav" : "audio/m4a",
   } as any);
 
-  const res = await fetch(`${BASE_URL}/api/voice/chunk`, { method: "POST", body: form });
+  const res = await fetch(`${BASE_URL}/api/voice/chunk`, {
+    method: "POST",
+    body: form,
+  });
   if (!res.ok) throw new Error(`chunk ${index} 전송 실패: ${res.status}`);
   return res.json();
 }

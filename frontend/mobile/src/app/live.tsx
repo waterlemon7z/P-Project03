@@ -161,9 +161,9 @@ export default function Live() {
           스피커폰을 켜고 휴대폰을 가까이 대주세요.
         </Text>
         {/* 임시 확인용: 결과 화면 디자인 나오면 교체 */}
-        {sentCount > 0 && (
-          <Text style={styles.debug}>
-            보낸 조각 {sentCount}개{lastText ? `  ·  ${lastText}` : ""}
+        {isRecording && (
+          <Text style={styles.live} numberOfLines={2}>
+            {lastText ? `“${lastText}”` : "분석 중입니다…"}
           </Text>
         )}
       </View>
@@ -203,6 +203,11 @@ const styles = StyleSheet.create({
   texts: { alignItems: "center", gap: 14, paddingBottom: 64 },
   title: { fontSize: 20, fontWeight: "600", color: COLORS.text },
   subtitle: { fontSize: 14, color: "#A8A8A8" },
-  debug: { fontSize: 12, color: COLORS.icon },
+  live: {
+    fontSize: 15,
+    color: COLORS.text,
+    textAlign: "center",
+    paddingHorizontal: 40,
+  },
   bottom: { paddingBottom: 22 },
 });
