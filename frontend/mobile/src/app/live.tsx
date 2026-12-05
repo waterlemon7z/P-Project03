@@ -32,7 +32,8 @@ export default function Live() {
   const [seconds, setSeconds] = useState(0);
   const [sentCount, setSentCount] = useState(0);
   const [lastText, setLastText] = useState("");
-  const pulse = useRef(new Animated.Value(1)).current;
+  const [lastError, setLastError] = useState("");
+  const [pulse] = useState(() => new Animated.Value(1));
   const runningRef = useRef(false); // 정지 버튼을 누르면 false → 반복이 멈춤
 
   useEffect(() => {
@@ -62,7 +63,7 @@ export default function Live() {
     );
     loop.start();
     return () => loop.stop();
-  }, [isRecording]);
+  }, [isRecording, pulse]);
 
   // 화면을 나가면 반복 멈추기
   useEffect(
@@ -97,16 +98,21 @@ export default function Live() {
         // 기다리지 않고 보내기 → 바로 다음 녹음 시작 (끊기는 시간 최소화)
         sendVoiceChunk(sessionId, myIndex, uri, isLast)
           .then((r) => {
+            setLastError("");
             setSentCount((c) => c + 1);
             if (r.text) setLastText(r.text);
           })
-          .catch((e) => console.warn(e));
+          .catch((e) => {
+            console.warn("[voice] upload failed", e);
+            setLastError(e instanceof Error ? e.message : "음성 전송에 실패했어요.");
+          });
       }
     }
   };
 
   const toggleRecording = async () => {
     if (isRecording) {
+      console.info("[voice] recording stopped");
       runningRef.current = false; // 지금 녹음 중인 조각까지 보내고 멈춤
       setIsRecording(false);
       return;
@@ -123,10 +129,13 @@ export default function Live() {
     setSeconds(0);
     setSentCount(0);
     setLastText("");
+    setLastError("");
+    console.info("[voice] recording started");
     runningRef.current = true;
     setIsRecording(true);
     recordLoop().catch((e) => {
-      console.warn(e);
+      console.warn("[voice] recording failed", e);
+      setLastError(e instanceof Error ? e.message : "녹음을 시작하지 못했어요.");
       runningRef.current = false;
       setIsRecording(false);
     });
@@ -160,7 +169,7 @@ export default function Live() {
         <Text style={styles.subtitle}>
           스피커폰을 켜고 휴대폰을 가까이 대주세요.
         </Text>
-        {/* 임시 확인용: 결과 화면 디자인 나오면 교체 */}
+        {lastError ? <Text style={styles.error}>{lastError}</Text> : null}
         {isRecording && (
           <Text style={styles.live} numberOfLines={2}>
             {lastText ? `“${lastText}”` : "분석 중입니다…"}
@@ -209,5 +218,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: 40,
   },
+  error: { fontSize: 12, color: "#B42318", textAlign: "center", paddingHorizontal: 24 },
   bottom: { paddingBottom: 22 },
 });

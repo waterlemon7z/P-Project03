@@ -1,4 +1,6 @@
 import { RecordingOptions, IOSOutputFormat, AudioQuality } from "expo-audio";
+import { File } from "expo-file-system";
+import { fetch } from "expo/fetch";
 import { USE_MOCK, BASE_URL } from "./client";
 
 /*
@@ -65,21 +67,18 @@ export async function sendVoiceChunk(
     };
   }
 
-  const isWav = uri.endsWith(".wav");
   const form = new FormData();
   form.append("session_id", sessionId);
   form.append("chunk_index", String(index));
   form.append("is_last", String(isLast));
-  form.append("file", {
-    uri,
-    name: `${sessionId}_${index}${isWav ? ".wav" : ".m4a"}`,
-    type: isWav ? "audio/wav" : "audio/m4a",
-  } as any);
+  form.append("file", new File(uri));
 
-  const res = await fetch(`${BASE_URL}/api/voice/chunk`, {
-    method: "POST",
-    body: form,
-  });
+  console.info("[voice] sending chunk", { index, isLast });
+  const res = await fetch(`${BASE_URL}/api/voice/chunk`, { method: "POST", body: form });
+  console.info("[voice] chunk response", { index, status: res.status });
+  if (res.status === 404) {
+    throw new Error("음성을 받을 서버 기능이 아직 준비되지 않았어요. (HTTP 404)");
+  }
   if (!res.ok) throw new Error(`chunk ${index} 전송 실패: ${res.status}`);
   return res.json();
 }
