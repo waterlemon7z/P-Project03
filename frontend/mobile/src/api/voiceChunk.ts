@@ -42,7 +42,7 @@ export const CHUNK_OPTIONS: RecordingOptions = {
   web: {},
 };
 
-export type ChunkResult = { text?: string; score?: number };
+export type ChunkResult = { text?: string | null; score?: number };
 
 export function newSessionId() {
   return `call-${Date.now().toString(36)}`;
@@ -80,5 +80,11 @@ export async function sendVoiceChunk(
     throw new Error("음성을 받을 서버 기능이 아직 준비되지 않았어요. (HTTP 404)");
   }
   if (!res.ok) throw new Error(`chunk ${index} 전송 실패: ${res.status}`);
-  return res.json();
+  const result: ChunkResult = await res.json();
+  console.info("[voice] transcript response", {
+    index,
+    textChars: result.text?.length ?? 0,
+    hasText: Boolean(result.text?.trim()),
+  });
+  return result;
 }
