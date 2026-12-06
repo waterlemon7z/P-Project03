@@ -12,7 +12,7 @@ backend/
 루트의 기존 공용 환경을 사용하며 프로젝트 루트에서 실행합니다.
 
 ```bash
-.venv/bin/python backend/api_server/main.py --reload
+.venv/bin/python -m backend.api_server.main --reload
 ```
 
 음성·문자·URL 프론트엔드 데모는 `--mock true`(피싱) 또는 `--mock false`(정상)로 실행합니다.
@@ -46,7 +46,11 @@ Swagger: http://127.0.0.1:8000/docs
 일반 모드에서는 분석 요청 접수·파일 저장·결과 및 이력 조회를 제공합니다.
 Set `AI_SERVER_URL` to enable URL/SMS analysis through the AI server.
 Requests return HTTP 202 first; the background task saves the result as `completed` or the error as `failed`.
-Without this setting, new requests stay `pending`. Voice requests still stay `pending` for future processing.
+Without this setting, URL/SMS requests stay `pending`.
+음성은 AI 서버 주소와 관계없이 로컬 `backend/services/voice/analyzer.py`의
+`analyze_voice(file_path, content_type)`를 호출하고 결과를 DB에 저장합니다.
+현재 함수는 고정 mock 딕셔너리를 반환하며, 함수 본문을 실제 모델 코드로 교체하면 됩니다.
+호출·반환 형식은 [음성 분석 연결](api_server/VOICE_INTEGRATION.md)을 참고하세요.
 See [AI server integration](api_server/AI_INTEGRATION.md) for environment setup and end-to-end testing.
 
 기본 DB는 `api_server/storage/backend.db`의 SQLite입니다.
