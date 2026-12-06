@@ -149,15 +149,20 @@ def test_without_ai_url_keeps_pending(settings, monkeypatch):
         assert result["status"] == "pending"
 
 
-def test_voice_uses_local_mock_and_persists_result(settings, monkeypatch):
+def test_voice_uses_local_analyzer_and_persists_result(settings, monkeypatch):
     install_ai(monkeypatch, lambda request: pytest.fail("Voice called text AI"))
+    monkeypatch.setattr(ai_client.voice_analyzer, "analyze_voice", lambda *args: {
+        "risk_level": "high", "score": 0.92, "summary": "보이스피싱 의심",
+        "reasons": ["분석 근거"], "recommendation": "공식 연락처로 확인하세요.",
+        "details": {"mock": False},
+    })
     with TestClient(create_app(settings)) as client:
         accepted = client.post("/api/voice", files={"file": ("test.wav", b"test", "audio/wav")})
         assert accepted.status_code == 202
         result = client.get(f"/api/result/{accepted.json()['id']}").json()
         assert result["status"] == "completed"
         assert result["score"] == 0.92
-        assert result["details"]["mock"] is True
+        assert result["details"]["mock"] is False
         assert result["recommendation"]
         assert client.get("/api/history?type=voice&status=completed").json()["total"] == 1
     reopened = Store(settings.database_url)

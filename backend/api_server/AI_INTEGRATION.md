@@ -1,7 +1,7 @@
 # URL and SMS AI Integration
 
 Voice uses a local replaceable function and does not require `AI_SERVER_URL`.
-See [Voice integration](VOICE_INTEGRATION.md) for its mock implementation and database flow.
+See [Voice integration](VOICE_INTEGRATION.md) for its real local STT/A.X implementation and database flow.
 
 The backend accepts requests, calls the AI server, and stores results for the existing result/history endpoints.
 Frontend requests and HTTP 202 responses keep the same format.

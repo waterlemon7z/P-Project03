@@ -109,9 +109,9 @@ curl -X POST http://localhost:8000/api/voice \
 `curl -F`가 multipart 헤더와 boundary를 설정합니다. 필드 이름은 `file`이어야 합니다.
 파일 크기 제한은 `MAX_UPLOAD_BYTES` 설정으로 변경할 수 있습니다.
 확장자·빈 파일·크기를 검사하고 파일을 보관한 뒤, 백그라운드에서 로컬 `analyze_voice()`를 호출합니다.
-현재 분석 함수는 고정 mock을 반환하며 오디오 디코딩·STT·모델 추론은 아직 수행하지 않습니다.
+일반 모드에서는 로컬 faster-whisper STT와 고정 A.X 모델을 실행하고 문장별 점수·변화·경고 단계를 저장합니다.
 반환 결과를 검증하여 DB에 `completed`로 저장하고, 예외·잘못된 반환값은 `failed`로 저장합니다.
-실제 모델 교체 방법은 [음성 분석 연결](VOICE_INTEGRATION.md)을 참고하세요.
+실제 분석 환경 설치·실행 방법은 [음성 분석 연결](VOICE_INTEGRATION.md)을 참고하세요.
 
 응답: **202 Accepted**
 

@@ -49,7 +49,7 @@ Requests return HTTP 202 first; the background task saves the result as `complet
 Without this setting, URL/SMS requests stay `pending`.
 음성은 AI 서버 주소와 관계없이 로컬 `backend/services/voice/analyzer.py`의
 `analyze_voice(file_path, content_type)`를 호출하고 결과를 DB에 저장합니다.
-현재 함수는 고정 mock 딕셔너리를 반환하며, 함수 본문을 실제 모델 코드로 교체하면 됩니다.
+일반 모드에서는 실제 faster-whisper STT와 고정 A.X 모델을 실행합니다. STT 환경 설치가 필요합니다.
 호출·반환 형식은 [음성 분석 연결](api_server/VOICE_INTEGRATION.md)을 참고하세요.
 See [AI server integration](api_server/AI_INTEGRATION.md) for environment setup and end-to-end testing.
 

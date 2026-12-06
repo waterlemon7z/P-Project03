@@ -126,6 +126,7 @@ celerybeat.pid
 .env
 .venv
 .venv-llm/
+.venv-stt/
 env/
 venv/
 ENV/
@@ -171,6 +172,8 @@ cython_debug/
 /data/25.금융분야 고객상담 데이터/
 /data/자유대화 음성(일반남녀)/
 /data/voice_comparison/
+/models/voice/experiments/
+/models/voice/tests/
 /data/KorCCVi/
 
 # Backend runtime data (analysis database and uploaded audio)
