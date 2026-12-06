@@ -6,10 +6,12 @@ import {
   StyleSheet,
   Animated,
   Alert,
+  Modal,
+  ScrollView,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { useAudioRecorder, AudioModule, setAudioModeAsync } from "expo-audio";
+import { useAudioStream, AudioModule, setAudioModeAsync } from "expo-audio";
 import MicButton from "../components/MicButton";
 import BottomNav from "../components/BottomNav";
 import Glass from "../components/Glass";
@@ -17,7 +19,7 @@ import { BackIcon } from "../components/Icons";
 import { COLORS } from "../theme";
 import {
   CHUNK_MS,
-  CHUNK_OPTIONS,
+  VOICE_STREAM_OPTIONS,
   newSessionId,
   sendVoiceChunk,
 } from "../api/voiceChunk";
@@ -27,14 +29,18 @@ function formatTime(sec: number) {
 }
 
 export default function Live() {
-  const recorder = useAudioRecorder(CHUNK_OPTIONS);
+  const { stream } = useAudioStream(VOICE_STREAM_OPTIONS);
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [sentCount, setSentCount] = useState(0);
-  const [lastText, setLastText] = useState("");
+  const [transcripts, setTranscripts] = useState<string[]>([]);
+  const [showTranscript, setShowTranscript] = useState(false);
   const [lastError, setLastError] = useState("");
   const [pulse] = useState(() => new Animated.Value(1));
   const runningRef = useRef(false); // 정지 버튼을 누르면 false → 반복이 멈춤
+  const sessionRef = useRef<string | null>(null);
+  const loopActiveRef = useRef(false);
+  const transcript = transcripts.join("\n\n");
 
   useEffect(() => {
     if (!isRecording) return;
@@ -69,11 +75,13 @@ export default function Live() {
   useEffect(
     () => () => {
       runningRef.current = false;
+      sessionRef.current = null;
+      stream.stop();
     },
-    [],
+    [stream],
   );
 
-  // 3초 기다리되, 정지를 누르면 바로 깨어나기
+  // 다음 파일 교체 시점까지 기다리되, 정지를 누르면 바로 깨어나기
   const waitChunk = async () => {
     const start = Date.now();
     while (runningRef.current && Date.now() - start < CHUNK_MS) {
@@ -81,32 +89,44 @@ export default function Live() {
     }
   };
 
-  // 녹음 → 3초 → 끊기 → 보내기 → 다시 녹음 … 반복
-  const recordLoop = async () => {
-    const sessionId = newSessionId();
+  // 마이크는 세션 내내 유지하고 WAV 파일만 교체한다.
+  const recordLoop = async (sessionId: string) => {
     let index = 0;
-    while (runningRef.current) {
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      await waitChunk();
-      await recorder.stop();
+    await stream.start();
+    try {
+      while (runningRef.current) {
+        await stream.startFileRecordingAsync({ format: "wav" });
+        await waitChunk();
+        const audio = await stream.stopFileRecordingAsync();
 
-      const uri = recorder.uri;
-      const isLast = !runningRef.current;
-      const myIndex = index++;
-      if (uri) {
-        // 기다리지 않고 보내기 → 바로 다음 녹음 시작 (끊기는 시간 최소화)
-        sendVoiceChunk(sessionId, myIndex, uri, isLast)
-          .then((r) => {
-            setLastError("");
-            setSentCount((c) => c + 1);
-            if (r.text) setLastText(r.text);
-          })
-          .catch((e) => {
-            console.warn("[voice] upload failed", e);
-            setLastError(e instanceof Error ? e.message : "음성 전송에 실패했어요.");
-          });
+        const uri = audio.uri;
+        const isLast = !runningRef.current;
+        const myIndex = index++;
+        console.info("[voice] captured chunk", {
+          index: myIndex,
+          audioMs: Math.round(audio.duration * 1000),
+          sampleRate: audio.sampleRate,
+          channels: audio.channels,
+        });
+        if (uri) {
+          // 기다리지 않고 보내기 → 바로 다음 녹음 시작 (끊기는 시간 최소화)
+          sendVoiceChunk(sessionId, myIndex, uri, isLast)
+            .then((r) => {
+              if (sessionRef.current !== sessionId) return;
+              setLastError("");
+              setSentCount((c) => c + 1);
+              const text = r.text?.trim();
+              if (text) setTranscripts((previous) => [...previous, text]);
+            })
+            .catch((e) => {
+              if (sessionRef.current !== sessionId) return;
+              console.warn("[voice] upload failed", e);
+              setLastError(e instanceof Error ? e.message : "음성 전송에 실패했어요.");
+            });
+        }
       }
+    } finally {
+      stream.stop();
     }
   };
 
@@ -117,6 +137,8 @@ export default function Live() {
       setIsRecording(false);
       return;
     }
+    // 이전 WAV 파일의 정리가 끝나기 전에는 새 녹음 세션을 열지 않기
+    if (loopActiveRef.current) return;
     const { granted } = await AudioModule.requestRecordingPermissionsAsync();
     if (!granted) {
       Alert.alert(
@@ -128,16 +150,23 @@ export default function Live() {
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
     setSeconds(0);
     setSentCount(0);
-    setLastText("");
+    setTranscripts([]);
+    setShowTranscript(false);
     setLastError("");
+    const sessionId = newSessionId();
+    sessionRef.current = sessionId;
     console.info("[voice] recording started");
     runningRef.current = true;
+    loopActiveRef.current = true;
     setIsRecording(true);
-    recordLoop().catch((e) => {
+    recordLoop(sessionId).catch((e) => {
+      if (sessionRef.current !== sessionId) return;
       console.warn("[voice] recording failed", e);
       setLastError(e instanceof Error ? e.message : "녹음을 시작하지 못했어요.");
       runningRef.current = false;
       setIsRecording(false);
+    }).finally(() => {
+      loopActiveRef.current = false;
     });
   };
 
@@ -170,16 +199,47 @@ export default function Live() {
           스피커폰을 켜고 휴대폰을 가까이 대주세요.
         </Text>
         {lastError ? <Text style={styles.error}>{lastError}</Text> : null}
-        {isRecording && (
+        {(isRecording || transcript) && (
           <Text style={styles.live} numberOfLines={2}>
-            {lastText ? `“${lastText}”` : "분석 중입니다…"}
+            {transcript || "음성을 기다리고 있어요…"}
           </Text>
         )}
+        {(isRecording || sentCount > 0 || transcript) ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setShowTranscript(true)}
+            style={styles.transcriptButton}
+          >
+            <Text style={styles.transcriptButtonText}>전체 전사 보기</Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.bottom}>
         <BottomNav active="call" />
       </View>
+      <Modal
+        visible={showTranscript}
+        animationType="slide"
+        onRequestClose={() => setShowTranscript(false)}
+      >
+        <SafeAreaView style={styles.container}>
+          <View style={styles.transcriptHeader}>
+            <Text style={styles.title}>전체 전사</Text>
+            <Pressable accessibilityRole="button" onPress={() => setShowTranscript(false)}>
+              <Text style={styles.transcriptButtonText}>닫기</Text>
+            </Pressable>
+          </View>
+          <ScrollView style={styles.transcriptScroll} contentContainerStyle={styles.transcriptContent}>
+            <Text selectable style={styles.transcriptText}>
+              {transcript || "아직 인식된 문장이 없어요. 말을 마친 뒤 잠시 기다려 주세요."}
+            </Text>
+          </ScrollView>
+          <Text style={styles.transcriptNote}>
+            {isRecording ? "녹음 중 · 문장이 인식되면 추가돼요." : "녹음 종료 · 새 녹음을 시작하면 전사문이 초기화돼요."}
+          </Text>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -219,5 +279,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 40,
   },
   error: { fontSize: 12, color: "#B42318", textAlign: "center", paddingHorizontal: 24 },
+  transcriptButton: { paddingHorizontal: 16, paddingVertical: 8 },
+  transcriptButtonText: { fontSize: 15, color: COLORS.text, fontWeight: "600" },
+  transcriptHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 24 },
+  transcriptScroll: { flex: 1 },
+  transcriptContent: { paddingHorizontal: 24, paddingBottom: 24 },
+  transcriptText: { fontSize: 17, lineHeight: 28, color: COLORS.text },
+  transcriptNote: { fontSize: 13, color: "#686868", padding: 24 },
   bottom: { paddingBottom: 22 },
 });
