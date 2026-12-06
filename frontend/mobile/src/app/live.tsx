@@ -81,7 +81,7 @@ export default function Live() {
     [stream],
   );
 
-  // 3초 기다리되, 정지를 누르면 바로 깨어나기
+  // 다음 파일 교체 시점까지 기다리되, 정지를 누르면 바로 깨어나기
   const waitChunk = async () => {
     const start = Date.now();
     while (runningRef.current && Date.now() - start < CHUNK_MS) {

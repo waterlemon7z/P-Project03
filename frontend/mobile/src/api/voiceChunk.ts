@@ -5,7 +5,7 @@ import { USE_MOCK, BASE_URL } from "./client";
 
 /*
   [실시간 음성 전송 규칙 v1] 김도원
-  - 마이크 스트림은 계속 유지하고 CHUNK_MS(3초)마다 WAV 파일을 교체해 보낸다.
+  - 마이크 스트림은 계속 유지하고 CHUNK_MS(1초)마다 WAV 파일을 교체해 보낸다.
   - 주소: POST {BASE_URL}/api/voice/chunk   (multipart/form-data)
       session_id  : 통화 1번(녹음 시작~정지)마다 새로 만드는 id
       chunk_index : 0, 1, 2, ... 보낸 순서
@@ -19,7 +19,8 @@ import { USE_MOCK, BASE_URL } from "./client";
   - 발화 나누기(0.7초 침묵 / 최대 15초)는 서버가 조각을 이어 붙여서 한다.
 */
 
-export const CHUNK_MS = 3000;
+// 업로드 사이에 완료된 전사문도 다음 응답까지 기다리므로 전송 간격을 짧게 유지한다.
+export const CHUNK_MS = 1000;
 
 export const VOICE_STREAM_OPTIONS: AudioStreamOptions = {
   sampleRate: 16000,
@@ -59,8 +60,13 @@ export async function sendVoiceChunk(
   form.append("file", new File(uri));
 
   console.info("[voice] sending chunk", { index, isLast });
+  const startedAt = Date.now();
   const res = await fetch(`${BASE_URL}/api/voice/chunk`, { method: "POST", body: form });
-  console.info("[voice] chunk response", { index, status: res.status });
+  console.info("[voice] chunk response", {
+    index,
+    status: res.status,
+    requestMs: Date.now() - startedAt,
+  });
   if (res.status === 404) {
     throw new Error("음성을 받을 서버 기능이 아직 준비되지 않았어요. (HTTP 404)");
   }
