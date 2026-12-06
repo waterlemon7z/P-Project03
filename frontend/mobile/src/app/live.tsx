@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { useAudioRecorder, AudioModule, setAudioModeAsync } from "expo-audio";
+import { useAudioStream, AudioModule, setAudioModeAsync } from "expo-audio";
 import MicButton from "../components/MicButton";
 import BottomNav from "../components/BottomNav";
 import Glass from "../components/Glass";
@@ -19,7 +19,7 @@ import { BackIcon } from "../components/Icons";
 import { COLORS } from "../theme";
 import {
   CHUNK_MS,
-  CHUNK_OPTIONS,
+  VOICE_STREAM_OPTIONS,
   newSessionId,
   sendVoiceChunk,
 } from "../api/voiceChunk";
@@ -29,7 +29,7 @@ function formatTime(sec: number) {
 }
 
 export default function Live() {
-  const recorder = useAudioRecorder(CHUNK_OPTIONS);
+  const { stream } = useAudioStream(VOICE_STREAM_OPTIONS);
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [sentCount, setSentCount] = useState(0);
@@ -76,8 +76,9 @@ export default function Live() {
     () => () => {
       runningRef.current = false;
       sessionRef.current = null;
+      stream.stop();
     },
-    [],
+    [stream],
   );
 
   // 3초 기다리되, 정지를 누르면 바로 깨어나기
@@ -88,34 +89,44 @@ export default function Live() {
     }
   };
 
-  // 녹음 → 3초 → 끊기 → 보내기 → 다시 녹음 … 반복
+  // 마이크는 세션 내내 유지하고 WAV 파일만 교체한다.
   const recordLoop = async (sessionId: string) => {
     let index = 0;
-    while (runningRef.current) {
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      await waitChunk();
-      await recorder.stop();
+    await stream.start();
+    try {
+      while (runningRef.current) {
+        await stream.startFileRecordingAsync({ format: "wav" });
+        await waitChunk();
+        const audio = await stream.stopFileRecordingAsync();
 
-      const uri = recorder.uri;
-      const isLast = !runningRef.current;
-      const myIndex = index++;
-      if (uri) {
-        // 기다리지 않고 보내기 → 바로 다음 녹음 시작 (끊기는 시간 최소화)
-        sendVoiceChunk(sessionId, myIndex, uri, isLast)
-          .then((r) => {
-            if (sessionRef.current !== sessionId) return;
-            setLastError("");
-            setSentCount((c) => c + 1);
-            const text = r.text?.trim();
-            if (text) setTranscripts((previous) => [...previous, text]);
-          })
-          .catch((e) => {
-            if (sessionRef.current !== sessionId) return;
-            console.warn("[voice] upload failed", e);
-            setLastError(e instanceof Error ? e.message : "음성 전송에 실패했어요.");
-          });
+        const uri = audio.uri;
+        const isLast = !runningRef.current;
+        const myIndex = index++;
+        console.info("[voice] captured chunk", {
+          index: myIndex,
+          audioMs: Math.round(audio.duration * 1000),
+          sampleRate: audio.sampleRate,
+          channels: audio.channels,
+        });
+        if (uri) {
+          // 기다리지 않고 보내기 → 바로 다음 녹음 시작 (끊기는 시간 최소화)
+          sendVoiceChunk(sessionId, myIndex, uri, isLast)
+            .then((r) => {
+              if (sessionRef.current !== sessionId) return;
+              setLastError("");
+              setSentCount((c) => c + 1);
+              const text = r.text?.trim();
+              if (text) setTranscripts((previous) => [...previous, text]);
+            })
+            .catch((e) => {
+              if (sessionRef.current !== sessionId) return;
+              console.warn("[voice] upload failed", e);
+              setLastError(e instanceof Error ? e.message : "음성 전송에 실패했어요.");
+            });
+        }
       }
+    } finally {
+      stream.stop();
     }
   };
 
@@ -126,7 +137,7 @@ export default function Live() {
       setIsRecording(false);
       return;
     }
-    // 이전 녹음 조각의 정리가 끝나기 전에는 같은 recorder를 다시 열지 않기
+    // 이전 WAV 파일의 정리가 끝나기 전에는 새 녹음 세션을 열지 않기
     if (loopActiveRef.current) return;
     const { granted } = await AudioModule.requestRecordingPermissionsAsync();
     if (!granted) {

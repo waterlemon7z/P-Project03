@@ -1,18 +1,18 @@
-import { RecordingOptions, IOSOutputFormat, AudioQuality } from "expo-audio";
+import type { AudioStreamOptions } from "expo-audio";
 import { File } from "expo-file-system";
 import { fetch } from "expo/fetch";
 import { USE_MOCK, BASE_URL } from "./client";
 
 /*
   [실시간 음성 전송 규칙 v1] 김도원
-  - 앱은 녹음하면서 CHUNK_MS(3초)마다 끊어서 파일 하나씩 보낸다.
+  - 마이크 스트림은 계속 유지하고 CHUNK_MS(3초)마다 WAV 파일을 교체해 보낸다.
   - 주소: POST {BASE_URL}/api/voice/chunk   (multipart/form-data)
       session_id  : 통화 1번(녹음 시작~정지)마다 새로 만드는 id
       chunk_index : 0, 1, 2, ... 보낸 순서
       is_last     : 마지막 조각이면 "true", 아니면 "false"
       file        : 녹음 조각
-                    - iPhone: WAV, 16kHz, mono, 16bit (서버 pcm_s16le 16000Hz와 같은 형식)
-                    - Android: m4a(AAC) → 서버에서 변환 필요
+                    - Android/iPhone: WAV, PCM int16, mono, 요청 주파수 16kHz
+                    - 실제 주파수가 다르면 WAV 헤더를 기준으로 서버에서 변환
   - 응답(JSON): { text?: string, score?: number }
       text  : 이 조각까지 새로 끝난 발화의 전사 (없으면 생략)
       score : 지금까지의 위험 점수 0~1 (아직 없으면 생략)
@@ -21,25 +21,10 @@ import { USE_MOCK, BASE_URL } from "./client";
 
 export const CHUNK_MS = 3000;
 
-export const CHUNK_OPTIONS: RecordingOptions = {
-  extension: ".wav",
+export const VOICE_STREAM_OPTIONS: AudioStreamOptions = {
   sampleRate: 16000,
-  numberOfChannels: 1,
-  bitRate: 256000,
-  android: {
-    extension: ".m4a",
-    outputFormat: "mpeg4",
-    audioEncoder: "aac",
-  },
-  ios: {
-    extension: ".wav",
-    outputFormat: IOSOutputFormat.LINEARPCM,
-    audioQuality: AudioQuality.MAX,
-    linearPCMBitDepth: 16,
-    linearPCMIsBigEndian: false,
-    linearPCMIsFloat: false,
-  },
-  web: {},
+  channels: 1,
+  encoding: "int16",
 };
 
 export type ChunkResult = { text?: string | null; score?: number };
