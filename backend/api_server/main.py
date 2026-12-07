@@ -19,9 +19,9 @@ from starlette.exceptions import HTTPException
 
 from backend.api_server.api.analysis import router as analysis_router
 from backend.api_server.api.health import router as health_router
+from backend.api.voice_chunk import router as voice_router 
 from backend.api_server.config import BASE_DIR, Settings
 from backend.api_server.database import Store
-
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
@@ -79,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health_router)
     app.include_router(analysis_router)
+    app.include_router(voice_router)         
     return app
 
 
