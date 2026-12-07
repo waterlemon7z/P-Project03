@@ -17,17 +17,18 @@ type Props = {
 
 export default function MicButton({ pulse, onPress }: Props) {
   return (
-    <View style={styles.box}>
+    <View pointerEvents="box-none" style={styles.box}>
       {/* 주변 빛: 녹음 중에 숨 쉬듯 커졌다 작아짐 */}
       <Animated.Image
+        pointerEvents="none"
         source={require("../../assets/images/glow.png")}
         style={[styles.layer, { transform: [{ scale: pulse }] }]}
       />
       {/* 흰 원판 */}
-      <Image source={require("../../assets/images/plate.png")} style={styles.layer} />
+      <Image pointerEvents="none" source={require("../../assets/images/plate.png")} style={styles.layer} />
       {/* 마이크 (원판만 눌리게) */}
       <Pressable style={styles.plate} onPress={onPress}>
-        <Image source={require("../../assets/images/mic.png")} style={styles.mic} />
+        <Image pointerEvents="none" source={require("../../assets/images/mic.png")} style={styles.mic} />
       </Pressable>
     </View>
   );

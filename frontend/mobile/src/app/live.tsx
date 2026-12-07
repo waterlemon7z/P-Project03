@@ -40,6 +40,8 @@ export default function Live() {
   const runningRef = useRef(false); // 정지 버튼을 누르면 false → 반복이 멈춤
   const sessionRef = useRef<string | null>(null);
   const loopActiveRef = useRef(false);
+  const recordTaskRef = useRef<Promise<void> | null>(null);
+  const leavingRef = useRef(false);
   const transcript = transcripts.join("\n\n");
 
   useEffect(() => {
@@ -72,14 +74,26 @@ export default function Live() {
   }, [isRecording, pulse]);
 
   // 화면을 나가면 반복 멈추기
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    leavingRef.current = false;
+    return () => {
+      leavingRef.current = true;
       runningRef.current = false;
       sessionRef.current = null;
       stream.stop();
-    },
-    [stream],
-  );
+    };
+  }, [stream]);
+
+  const goBack = async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    runningRef.current = false;
+    setIsRecording(false);
+    // 마지막 파일을 닫아 전송한 뒤 화면을 나가야 세션도 정상 종료된다.
+    await recordTaskRef.current;
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
 
   // 다음 파일 교체 시점까지 기다리되, 정지를 누르면 바로 깨어나기
   const waitChunk = async () => {
@@ -131,6 +145,7 @@ export default function Live() {
   };
 
   const toggleRecording = async () => {
+    if (leavingRef.current) return;
     if (isRecording) {
       console.info("[voice] recording stopped");
       runningRef.current = false; // 지금 녹음 중인 조각까지 보내고 멈춤
@@ -140,6 +155,7 @@ export default function Live() {
     // 이전 WAV 파일의 정리가 끝나기 전에는 새 녹음 세션을 열지 않기
     if (loopActiveRef.current) return;
     const { granted } = await AudioModule.requestRecordingPermissionsAsync();
+    if (leavingRef.current) return;
     if (!granted) {
       Alert.alert(
         "마이크 권한이 필요해요",
@@ -148,6 +164,7 @@ export default function Live() {
       return;
     }
     await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+    if (leavingRef.current) return;
     setSeconds(0);
     setSentCount(0);
     setTranscripts([]);
@@ -159,7 +176,7 @@ export default function Live() {
     runningRef.current = true;
     loopActiveRef.current = true;
     setIsRecording(true);
-    recordLoop(sessionId).catch((e) => {
+    recordTaskRef.current = recordLoop(sessionId).catch((e) => {
       if (sessionRef.current !== sessionId) return;
       console.warn("[voice] recording failed", e);
       setLastError(e instanceof Error ? e.message : "녹음을 시작하지 못했어요.");
@@ -167,13 +184,14 @@ export default function Live() {
       setIsRecording(false);
     }).finally(() => {
       loopActiveRef.current = false;
+      recordTaskRef.current = null;
     });
   };
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.top}>
-        <Pressable onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" accessibilityLabel="뒤로가기" hitSlop={12} onPress={goBack}>
           <Glass kind="back">
             <BackIcon />
           </Glass>
@@ -247,6 +265,8 @@ export default function Live() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   top: {
+    zIndex: 10,
+    elevation: 10,
     flexDirection: "row",
     alignItems: "center",
     gap: 19,
