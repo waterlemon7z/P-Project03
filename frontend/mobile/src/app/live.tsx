@@ -8,6 +8,7 @@ import {
   Alert,
   Modal,
   ScrollView,
+  Vibration,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
@@ -16,6 +17,7 @@ import MicButton from "../components/MicButton";
 import BottomNav from "../components/BottomNav";
 import Glass from "../components/Glass";
 import { BackIcon } from "../components/Icons";
+import RiskSignal, { riskLevel } from "../components/RiskSignal";
 import { COLORS } from "../theme";
 import {
   CHUNK_MS,
@@ -36,6 +38,8 @@ export default function Live() {
   const [transcripts, setTranscripts] = useState<string[]>([]);
   const [showTranscript, setShowTranscript] = useState(false);
   const [lastError, setLastError] = useState("");
+  const [riskScore, setRiskScore] = useState<number | null>(null);
+  const level = riskLevel(riskScore);
   const [pulse] = useState(() => new Animated.Value(1));
   const runningRef = useRef(false); // 정지 버튼을 누르면 false → 반복이 멈춤
   const sessionRef = useRef<string | null>(null);
@@ -70,6 +74,11 @@ export default function Live() {
     loop.start();
     return () => loop.stop();
   }, [isRecording, pulse]);
+
+  // 위험 단계로 올라가는 순간 진동 한 번
+  useEffect(() => {
+    if (level === "danger") Vibration.vibrate(500);
+  }, [level]);
 
   // 화면을 나가면 반복 멈추기
   useEffect(
@@ -117,6 +126,7 @@ export default function Live() {
               setSentCount((c) => c + 1);
               const text = r.text?.trim();
               if (text) setTranscripts((previous) => [...previous, text]);
+              if (typeof r.score === "number") setRiskScore(r.score);
             })
             .catch((e) => {
               if (sessionRef.current !== sessionId) return;
@@ -153,6 +163,7 @@ export default function Live() {
     setTranscripts([]);
     setShowTranscript(false);
     setLastError("");
+    setRiskScore(null);
     const sessionId = newSessionId();
     sessionRef.current = sessionId;
     console.info("[voice] recording started");
@@ -192,8 +203,13 @@ export default function Live() {
       </View>
 
       <View style={styles.texts}>
-        <Text style={styles.title}>
-          {isRecording ? "통화 녹음 중입니다." : "마이크를 눌러 시작하세요"}
+        {(isRecording || riskScore != null) && <RiskSignal score={riskScore} />}
+        <Text style={[styles.title, level === "danger" && styles.titleDanger]}>
+          {level === "danger"
+            ? "보이스피싱이 의심돼요"
+            : isRecording
+              ? "통화 녹음 중입니다."
+              : "마이크를 눌러 시작하세요"}
         </Text>
         <Text style={styles.subtitle}>
           스피커폰을 켜고 휴대폰을 가까이 대주세요.
@@ -271,6 +287,7 @@ const styles = StyleSheet.create({
   },
   texts: { alignItems: "center", gap: 14, paddingBottom: 64 },
   title: { fontSize: 20, fontWeight: "600", color: COLORS.text },
+  titleDanger: { color: COLORS.danger },
   subtitle: { fontSize: 14, color: "#A8A8A8" },
   live: {
     fontSize: 15,
