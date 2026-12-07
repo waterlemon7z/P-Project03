@@ -5,9 +5,9 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, Request, UploadFile
 
-from ai_client import analyze_in_background
-from mock_data import MOCK_SMS_ID, MOCK_URL_ID, MOCK_VOICE_ID, mock_result
-from schemas import (
+from backend.api_server.ai_client import analyze_in_background
+from backend.api_server.mock_data import MOCK_SMS_ID, MOCK_URL_ID, MOCK_VOICE_ID, mock_result
+from backend.api_server.schemas import (
     AcceptedAnalysis,
     AnalysisResult,
     AnalysisStatus,
@@ -63,7 +63,11 @@ def submit_text_analysis(kind, payload, request, background_tasks):
         415: {"model": ErrorResponse},
     },
 )
-def submit_voice(request: Request, file: Annotated[UploadFile, File()]):
+def submit_voice(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: Annotated[UploadFile, File()],
+):
     settings = request.app.state.settings
     extension = Path(file.filename or "").suffix.lower()
     content_types = {".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4"}
@@ -89,10 +93,11 @@ def submit_voice(request: Request, file: Annotated[UploadFile, File()]):
             raise HTTPException(400, "빈 음성 파일은 분석할 수 없습니다.")
         if is_mock:
             return AcceptedAnalysis(id=MOCK_VOICE_ID)
-        request.app.state.store.create(
-            "voice",
-            {"path": str(path), "content_type": content_types[extension]},
-            analysis_id,
+        payload = {"path": str(path), "content_type": content_types[extension]}
+        store = request.app.state.store
+        store.create("voice", payload, analysis_id)
+        background_tasks.add_task(
+            analyze_in_background, store, settings, analysis_id, "voice", payload
         )
         return AcceptedAnalysis(id=analysis_id)
     except Exception:
