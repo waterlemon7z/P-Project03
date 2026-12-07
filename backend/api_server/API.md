@@ -6,7 +6,7 @@
 - Swagger UI: <http://localhost:8000/docs>
 - 인증 헤더: 필요 없음
 - 응답 형식: JSON
-- Set `AI_SERVER_URL` to enable URL/SMS analysis. Without it, new requests remain `pending`.
+- Set `AI_SERVER_URL` to enable URL/SMS analysis. Without it, URL/SMS requests remain `pending`. Voice uses the local analyzer.
 - 음성·문자·URL mock 데모는 `--mock true`(피싱), `--mock false`(정상)로 실행합니다.
 
 ## 엔드포인트 목록
@@ -108,8 +108,10 @@ curl -X POST http://localhost:8000/api/voice \
 
 `curl -F`가 multipart 헤더와 boundary를 설정합니다. 필드 이름은 `file`이어야 합니다.
 파일 크기 제한은 `MAX_UPLOAD_BYTES` 설정으로 변경할 수 있습니다.
-현재는 확장자·빈 파일·크기를 검사하고, 오디오 디코딩이나 모델 추론은 수행하지 않습니다.
-정상 접수한 음성 파일은 후속 처리를 위해 보관합니다.
+확장자·빈 파일·크기를 검사하고 파일을 보관한 뒤, 백그라운드에서 로컬 `analyze_voice()`를 호출합니다.
+일반 모드에서는 로컬 faster-whisper STT와 고정 A.X 모델을 실행하고 문장별 점수·변화·경고 단계를 저장합니다.
+반환 결과를 검증하여 DB에 `completed`로 저장하고, 예외·잘못된 반환값은 `failed`로 저장합니다.
+실제 분석 환경 설치·실행 방법은 [음성 분석 연결](VOICE_INTEGRATION.md)을 참고하세요.
 
 응답: **202 Accepted**
 
@@ -245,7 +247,7 @@ curl http://localhost:8000/api/result/550e8400-e29b-41d4-a716-446655440000
 
 With `AI_SERVER_URL` configured, URL/SMS requests transition from `pending` to `processing`, then `completed` or `failed`.
 Poll this endpoint until a terminal status is returned. Result fields stay empty until analysis completes.
-Without an AI URL, requests remain `pending`. Voice analysis is not connected yet and remains `pending` in regular mode.
+Without an AI URL, URL/SMS requests remain `pending`. Voice calls the local analyzer and saves its result independently of the AI URL.
 원문 문자·URL과 음성 저장 경로는 조회 응답에 포함되지 않습니다.
 
 ## 6. 분석 이력 조회

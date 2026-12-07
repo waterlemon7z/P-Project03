@@ -3,16 +3,24 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
+# Keep the existing direct-script command working; package/module imports
+# everywhere else resolve from the project root, including Uvicorn reload.
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from api.analysis import router as analysis_router
-from api.health import router as health_router
-from config import BASE_DIR, Settings
-from database import Store
+from backend.api_server.api.analysis import router as analysis_router
+from backend.api_server.api.health import router as health_router
+from backend.api_server.config import BASE_DIR, Settings
+from backend.api_server.database import Store
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -37,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="보이스피싱 감지 API",
-        description="분석 요청 접수 및 결과·이력 조회 REST API (URL·SMS AI 분석 연동)",
+        description="분석 요청 접수 및 결과·이력 조회 REST API (음성 분석 함수·URL·SMS AI 연동)",
         version="0.1.0",
         lifespan=lifespan,
     )
@@ -99,7 +107,7 @@ def main():
     import uvicorn
 
     uvicorn.run(
-        "main:app",
+        "backend.api_server.main:app",
         host=args.host,
         port=args.port,
         reload=args.reload,

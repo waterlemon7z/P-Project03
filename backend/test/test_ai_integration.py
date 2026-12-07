@@ -1,17 +1,13 @@
 import json
-from pathlib import Path
-import sys
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api_server"))
-
-import ai_client
-from config import Settings
-from database import Store
-from main import create_app
+from backend.api_server import ai_client
+from backend.api_server.config import Settings
+from backend.api_server.database import Store
+from backend.api_server.main import create_app
 
 
 @pytest.fixture
@@ -129,12 +125,18 @@ def test_ai_failure_is_saved(settings, monkeypatch, failure):
 def test_mock_mode_skips_ai_and_storage(settings, monkeypatch, mode):
     settings.mock_mode = mode
     install_ai(monkeypatch, lambda request: pytest.fail("Mock mode called AI"))
+    monkeypatch.setattr(ai_client.voice_analyzer, "analyze_voice", lambda *args: pytest.fail("Demo called voice model"))
     with TestClient(create_app(settings)) as client:
         for kind, payload in [("url", {"url": "https://example.com"}), ("sms", {"text": "테스트"})]:
             accepted = client.post(f"/api/{kind}", json=payload)
             result = client.get(f"/api/result/{accepted.json()['id']}").json()
             assert result["status"] == "completed"
             assert result["score"] == (0.92 if mode else 0.08)
+        accepted = client.post("/api/voice", files={"file": ("demo.wav", b"audio", "audio/wav")})
+        result = client.get(f"/api/result/{accepted.json()['id']}").json()
+        assert result["status"] == "completed"
+        assert result["score"] == (0.92 if mode else 0.08)
+        assert list(settings.upload_dir.iterdir()) == []
         assert client.get("/api/history").json()["total"] == 0
 
 
@@ -147,13 +149,99 @@ def test_without_ai_url_keeps_pending(settings, monkeypatch):
         assert result["status"] == "pending"
 
 
-def test_voice_is_not_sent_to_text_ai(settings, monkeypatch):
+def test_voice_uses_local_analyzer_and_persists_result(settings, monkeypatch):
     install_ai(monkeypatch, lambda request: pytest.fail("Voice called text AI"))
+    monkeypatch.setattr(ai_client.voice_analyzer, "analyze_voice", lambda *args: {
+        "risk_level": "high", "score": 0.92, "summary": "보이스피싱 의심",
+        "reasons": ["분석 근거"], "recommendation": "공식 연락처로 확인하세요.",
+        "details": {"mock": False},
+    })
     with TestClient(create_app(settings)) as client:
         accepted = client.post("/api/voice", files={"file": ("test.wav", b"test", "audio/wav")})
         assert accepted.status_code == 202
         result = client.get(f"/api/result/{accepted.json()['id']}").json()
-        assert result["status"] == "pending"
+        assert result["status"] == "completed"
+        assert result["score"] == 0.92
+        assert result["details"]["mock"] is False
+        assert result["recommendation"]
+        assert client.get("/api/history?type=voice&status=completed").json()["total"] == 1
+    reopened = Store(settings.database_url)
+    try:
+        assert reopened.get(accepted.json()["id"])["status"] == "completed"
+    finally:
+        reopened.engine.dispose()
+
+
+@pytest.mark.parametrize("extension,content_type", [("wav", "audio/wav"), ("mp3", "audio/mpeg"), ("m4a", "audio/mp4")])
+def test_voice_calls_replaceable_model_with_saved_file_without_ai_url(settings, monkeypatch, extension, content_type):
+    settings.ai_server_url = None
+    app = create_app(settings)
+    inputs = []
+
+    def model(file_path, mime_type):
+        inputs.append(file_path)
+        assert file_path.read_bytes() == b"uploaded audio"
+        assert mime_type == content_type
+        assert app.state.store.get(file_path.stem)["status"] == "processing"
+        return {"risk_level": "medium", "score": .35, "summary": "교체 가능한 분석 결과",
+                "reasons": ["테스트 근거"], "recommendation": "추가 확인",
+                "details": {"transcript": "전사 결과"}}
+
+    monkeypatch.setattr(ai_client.voice_analyzer, "analyze_voice", model)
+    install_ai(monkeypatch, lambda request: pytest.fail("Local voice called HTTP AI"))
+    with TestClient(app) as client:
+        accepted = client.post("/api/voice", files={"file": (f"record.{extension}", b"uploaded audio", content_type)})
+        assert accepted.status_code == 202
+        assert accepted.json()["status"] == "pending"
+        analysis_id = accepted.json()["id"]
+        assert analysis_id != "550e8400-e29b-41d4-a716-446655440002"
+        result = client.get(f"/api/result/{analysis_id}").json()
+        assert result["status"] == "completed" and result["score"] == .35
+        assert result["recommendation"] == "추가 확인"
+        assert result["details"]["transcript"] == "전사 결과"
+        assert "path" not in result and result["error"] is None
+        assert client.get("/api/history?type=voice&status=completed").json()["total"] == 1
+    assert len(inputs) == 1 and inputs[0].is_file()
+    reopened = Store(settings.database_url)
+    try:
+        assert reopened.get(analysis_id)["score"] == .35
+    finally:
+        reopened.engine.dispose()
+
+
+@pytest.mark.parametrize("failure", ["exception", "invalid_score", "missing_field"])
+def test_voice_model_failure_is_persisted(settings, monkeypatch, failure):
+    def model(*args):
+        if failure == "exception":
+            raise RuntimeError("private model diagnostic")
+        result = {"risk_level": "high", "score": .9, "summary": "결과", "reasons": [], "details": {}}
+        if failure == "invalid_score":
+            result["score"] = 9
+        else:
+            result.pop("risk_level")
+        return result
+
+    monkeypatch.setattr(ai_client.voice_analyzer, "analyze_voice", model)
+    with TestClient(create_app(settings)) as client:
+        accepted = client.post("/api/voice", files={"file": ("record.wav", b"audio", "audio/wav")})
+        assert accepted.status_code == 202
+        result = client.get(f"/api/result/{accepted.json()['id']}").json()
+        assert result["status"] == "failed"
+        assert result["score"] is None and result["risk_level"] is None
+        assert result["error"] and "private" not in result["error"]
+        assert client.get("/api/history?type=voice&status=failed").json()["total"] == 1
+        assert len(list(settings.upload_dir.iterdir())) == 1
+
+
+@pytest.mark.parametrize("filename,content,status", [("record.txt", b"a", 415), ("record.wav", b"", 400), ("record.mp3", b"12345", 413)])
+def test_invalid_voice_does_not_call_model_or_persist_upload(settings, monkeypatch, filename, content, status):
+    settings.max_upload_bytes = 4
+    monkeypatch.setattr(ai_client.voice_analyzer, "analyze_voice", lambda *args: pytest.fail("Invalid upload called model"))
+    with TestClient(create_app(settings)) as client:
+        response = client.post("/api/voice", files={"file": (filename, content, "audio/wav")})
+        assert response.status_code == status
+        assert client.get("/api/history").json()["total"] == 0
+        assert list(settings.upload_dir.iterdir()) == []
 
 
 def test_settings_read_env_file(tmp_path):
