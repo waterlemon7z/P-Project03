@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from schemas import AnalysisResult
+from backend.api_server.schemas import AnalysisResult
 
 MOCK_VOICE_ID = UUID("550e8400-e29b-41d4-a716-446655440002")
 MOCK_SMS_ID = UUID("550e8400-e29b-41d4-a716-446655440000")

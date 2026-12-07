@@ -1,5 +1,8 @@
 # URL and SMS AI Integration
 
+Voice uses a local replaceable function and does not require `AI_SERVER_URL`.
+See [Voice integration](VOICE_INTEGRATION.md) for its real local STT/A.X implementation and database flow.
+
 The backend accepts requests, calls the AI server, and stores results for the existing result/history endpoints.
 Frontend requests and HTTP 202 responses keep the same format.
 
@@ -23,9 +26,9 @@ AI_TIMEOUT_SECONDS=30
 - `AI_SERVER_URL`: Base URL only, without `/internal/url` or `/internal/sms`.
 - `AI_TIMEOUT_SECONDS`: Positive HTTP timeout in seconds.
 - `CORS_ORIGINS`: Optional JSON list of browser origins. For local Expo web testing, use `["http://localhost:8081","http://127.0.0.1:8081"]` and restart the backend. The default is an empty list; native Android requests do not require CORS.
-- No AI URL: regular-mode requests stay `pending`, matching the original behavior.
+- No AI URL: regular-mode URL/SMS requests stay `pending`, matching the original behavior.
 - `--mock true` or `--mock false`: fixed demo responses; no AI requests or database writes.
-- Voice: upload/storage only; no AI request is made.
+- Voice: saved upload → local `analyze_voice()` → validated result saved to the database. No AI HTTP request is made.
 
 The loopback example assumes the backend runs directly on the same laptop as the SSH tunnel.
 If the backend runs on another machine or in a container, `127.0.0.1` refers to that machine/container.
@@ -80,7 +83,7 @@ Use the same result endpoint with the returned ID.
 - Valid results are stored with `completed`; backend-owned IDs, timestamps, and status are preserved.
 - Timeouts, connection errors, non-success HTTP responses, malformed JSON, and invalid results produce `failed`.
 - Public errors use fixed messages and do not include private server URLs or response bodies.
-- `recommendation` remains `null` because the current AI API does not return that field.
+- `recommendation` is optional; it is saved when returned and defaults to `null` otherwise.
 - Both completed and failed analyses appear in `/api/history`.
 
 Background tasks run in the backend process, with no automatic retries or durable job queue.

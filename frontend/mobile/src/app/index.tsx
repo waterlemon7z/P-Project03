@@ -17,6 +17,11 @@ const MENUS = [
     title: "🔗 URL 분석",
     desc: "의심 링크가 피싱 사이트인지 확인",
   },
+  {
+    href: "/live",
+    title: "🎙 실시간 통화 분석",
+    desc: "스피커폰 소리를 들으며 실시간으로 확인",
+  },
 ] as const;
 
 export default function Home() {
