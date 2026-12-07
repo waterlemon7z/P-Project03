@@ -32,10 +32,10 @@ const COLOR: Record<RiskLevel, string> = {
   danger: COLORS.danger,
 };
 
-export default function RiskSignal({ score }: { score?: number | null }) {
+export default function RiskSignal({ score, width }: { score?: number | null; width?: number }) {
   const level = riskLevel(score);
   return (
-    <Glass kind="pill" style={styles.row}>
+    <Glass kind="pill" width={width} style={styles.row}>
       <View style={[styles.dot, { backgroundColor: COLOR[level] }]} />
       <Text style={[styles.label, level !== "pending" && { color: COLOR[level] }]}>
         {LABEL[level]}

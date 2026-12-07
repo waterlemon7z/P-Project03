@@ -13,11 +13,24 @@ const MIC_H = 132;
 type Props = {
   pulse: Animated.Value;
   onPress: () => void;
+  scale?: number; // 화면이 작으면 1보다 작게 (전체를 같은 비율로 줄임)
 };
 
-export default function MicButton({ pulse, onPress }: Props) {
+export default function MicButton({ pulse, onPress, scale = 1 }: Props) {
   return (
-    <View style={styles.box}>
+    // 바깥 칸은 줄어든 크기만큼만 자리를 차지하고, 안쪽 그림은 가운데를 기준으로 축소
+    <View style={{ width: BOX_W * scale, height: BOX_H * scale }}>
+    <View
+      style={[
+        styles.box,
+        {
+          position: "absolute",
+          left: (BOX_W * scale - BOX_W) / 2,
+          top: (BOX_H * scale - BOX_H) / 2,
+          transform: [{ scale }],
+        },
+      ]}
+    >
       {/* 주변 빛: 녹음 중에 숨 쉬듯 커졌다 작아짐 */}
       <Animated.Image
         source={require("../../assets/images/glow.png")}
@@ -29,6 +42,7 @@ export default function MicButton({ pulse, onPress }: Props) {
       <Pressable style={styles.plate} onPress={onPress}>
         <Image source={require("../../assets/images/mic.png")} style={styles.mic} />
       </Pressable>
+    </View>
     </View>
   );
 }
