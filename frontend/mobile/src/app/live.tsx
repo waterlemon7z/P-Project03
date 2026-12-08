@@ -40,7 +40,10 @@ export default function Live() {
   const [centerSize, setCenterSize] = useState({ w: 0, h: 0 });
   // 가운데 칸 크기를 재서 마이크를 그 안에 맞게 줄임 (큰 화면에서는 피그마 크기 그대로)
   const micScale = centerSize.h
-    ? Math.max(0.55, Math.min(1, centerSize.h / MIC_NEED_H, centerSize.w / MIC_NEED_W))
+    ? Math.max(
+        0.55,
+        Math.min(1, centerSize.h / MIC_NEED_H, centerSize.w / MIC_NEED_W),
+      )
     : 1;
   // 위쪽 Listening 칸: 뒤로가기(50) + 간격(19) + 왼쪽 여백(33) + 오른쪽 여백(16)을 뺀 만큼까지
   const pillWidth = Math.min(204, screenW - 33 - 50 - 19 - 16);
@@ -159,7 +162,9 @@ export default function Live() {
             .catch((e) => {
               if (sessionRef.current !== sessionId) return;
               console.warn("[voice] upload failed", e);
-              setLastError(e instanceof Error ? e.message : "음성 전송에 실패했어요.");
+              setLastError(
+                e instanceof Error ? e.message : "음성 전송에 실패했어요.",
+              );
             });
         }
       }
@@ -201,31 +206,43 @@ export default function Live() {
     runningRef.current = true;
     loopActiveRef.current = true;
     setIsRecording(true);
-    recordTaskRef.current = recordLoop(sessionId).catch((e) => {
-      if (sessionRef.current !== sessionId) return;
-      console.warn("[voice] recording failed", e);
-      setLastError(e instanceof Error ? e.message : "녹음을 시작하지 못했어요.");
-      runningRef.current = false;
-      setIsRecording(false);
-    }).finally(() => {
-      loopActiveRef.current = false;
-      recordTaskRef.current = null;
-    });
+    recordTaskRef.current = recordLoop(sessionId)
+      .catch((e) => {
+        if (sessionRef.current !== sessionId) return;
+        console.warn("[voice] recording failed", e);
+        setLastError(
+          e instanceof Error ? e.message : "녹음을 시작하지 못했어요.",
+        );
+        runningRef.current = false;
+        setIsRecording(false);
+      })
+      .finally(() => {
+        loopActiveRef.current = false;
+        recordTaskRef.current = null;
+      });
   };
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.top}>
-        <Pressable accessibilityRole="button" accessibilityLabel="뒤로가기" hitSlop={12} onPress={goBack}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="뒤로가기"
+          hitSlop={12}
+          onPress={goBack}
+        >
           <Glass kind="back">
             <BackIcon />
           </Glass>
         </Pressable>
-        <Glass kind="pill" width={pillWidth}>
+        <Glass
+          kind="pill"
+          width={pillWidth}
+          style={{ opacity: isRecording ? 1 : 0 }}
+        >
+          {" "}
           <Text style={styles.pillText} numberOfLines={1}>
-            {isRecording
-              ? `Listening...  ${formatTime(seconds)}`
-              : "Listening..."}
+            {`Listening...  ${formatTime(seconds)}`}
           </Text>
         </Glass>
       </View>
@@ -233,41 +250,58 @@ export default function Live() {
       <View
         style={styles.center}
         onLayout={(e) =>
-          setCenterSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })
+          setCenterSize({
+            w: e.nativeEvent.layout.width,
+            h: e.nativeEvent.layout.height,
+          })
         }
       >
         <MicButton pulse={pulse} onPress={toggleRecording} scale={micScale} />
       </View>
 
       <View style={[styles.texts, compact && styles.textsCompact]}>
-        {(isRecording || riskScore != null) && (
+        {/* ① 위험도 */}
+        <View
+          pointerEvents="none"
+          style={{ opacity: isRecording || riskScore != null ? 1 : 0 }}
+        >
           <RiskSignal score={riskScore} width={Math.min(204, screenW - 32)} />
-        )}
-        <Text style={[styles.title, level === "danger" && styles.titleDanger]}>
-          {level === "danger"
-            ? "보이스피싱이 의심돼요"
-            : isRecording
-              ? "통화 녹음 중입니다."
-              : "마이크를 눌러 시작하세요"}
-        </Text>
-        <Text style={styles.subtitle}>
-          스피커폰을 켜고 휴대폰을 가까이 대주세요.
-        </Text>
-        {lastError ? <Text style={styles.error}>{lastError}</Text> : null}
-        {(isRecording || transcript) && (
-          <Text style={styles.live} numberOfLines={2}>
-            {transcript || "음성을 기다리고 있어요…"}
-          </Text>
-        )}
-        {(isRecording || sentCount > 0 || transcript) ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setShowTranscript(true)}
-            style={styles.transcriptButton}
+        </View>
+
+        {/* ② 안내 */}
+        <View style={styles.group}>
+          <Text
+            style={[styles.title, level === "danger" && styles.titleDanger]}
           >
-            <Text style={styles.transcriptButtonText}>전체 전사 보기</Text>
-          </Pressable>
-        ) : null}
+            {level === "danger"
+              ? "보이스피싱이 의심돼요"
+              : isRecording
+                ? "통화 녹음 중입니다."
+                : "마이크를 눌러 시작하세요"}
+          </Text>
+          <Text style={styles.subtitle}>
+            스피커폰을 켜고 휴대폰을 가까이 대주세요.
+          </Text>
+        </View>
+
+        {/* ③ 전사 */}
+        <View style={[styles.liveArea, compact && styles.liveAreaCompact]}>
+          {lastError ? <Text style={styles.error}>{lastError}</Text> : null}
+          {(isRecording || transcript) && (
+            <Text style={styles.live} numberOfLines={2}>
+              {transcript || "음성을 기다리고 있어요…"}
+            </Text>
+          )}
+          {isRecording || sentCount > 0 || transcript ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowTranscript(true)}
+              style={styles.transcriptButton}
+            >
+              <Text style={styles.transcriptButtonText}>전체 전사 보기</Text>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       <View style={styles.bottom}>
@@ -281,17 +315,26 @@ export default function Live() {
         <SafeAreaView style={styles.container}>
           <View style={styles.transcriptHeader}>
             <Text style={styles.title}>전체 전사</Text>
-            <Pressable accessibilityRole="button" onPress={() => setShowTranscript(false)}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setShowTranscript(false)}
+            >
               <Text style={styles.transcriptButtonText}>닫기</Text>
             </Pressable>
           </View>
-          <ScrollView style={styles.transcriptScroll} contentContainerStyle={styles.transcriptContent}>
+          <ScrollView
+            style={styles.transcriptScroll}
+            contentContainerStyle={styles.transcriptContent}
+          >
             <Text selectable style={styles.transcriptText}>
-              {transcript || "아직 인식된 문장이 없어요. 말을 마친 뒤 잠시 기다려 주세요."}
+              {transcript ||
+                "아직 인식된 문장이 없어요. 말을 마친 뒤 잠시 기다려 주세요."}
             </Text>
           </ScrollView>
           <Text style={styles.transcriptNote}>
-            {isRecording ? "녹음 중 · 문장이 인식되면 추가돼요." : "녹음 종료 · 새 녹음을 시작하면 전사문이 초기화돼요."}
+            {isRecording
+              ? "녹음 중 · 문장이 인식되면 추가돼요."
+              : "녹음 종료 · 새 녹음을 시작하면 전사문이 초기화돼요."}
           </Text>
         </SafeAreaView>
       </Modal>
@@ -326,8 +369,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingTop: 30,
   },
-  texts: { alignItems: "center", gap: 14, paddingBottom: 64 },
-  textsCompact: { gap: 8, paddingBottom: 20 },
+  texts: { alignItems: "center", gap: 24, paddingBottom: 12 },
+  textsCompact: { gap: 14, paddingBottom: 8 },
+  group: { alignItems: "center", gap: 6 },
+  liveArea: { minHeight: 90, alignItems: "center", gap: 2 },
+  liveAreaCompact: { minHeight: 80, gap: 0 },
   title: { fontSize: 20, fontWeight: "600", color: COLORS.text },
   titleDanger: { color: COLORS.danger },
   subtitle: { fontSize: 14, color: "#A8A8A8" },
@@ -337,10 +383,20 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: 40,
   },
-  error: { fontSize: 12, color: "#B42318", textAlign: "center", paddingHorizontal: 24 },
+  error: {
+    fontSize: 12,
+    color: "#B42318",
+    textAlign: "center",
+    paddingHorizontal: 24,
+  },
   transcriptButton: { paddingHorizontal: 16, paddingVertical: 8 },
   transcriptButtonText: { fontSize: 15, color: COLORS.text, fontWeight: "600" },
-  transcriptHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 24 },
+  transcriptHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 24,
+  },
   transcriptScroll: { flex: 1 },
   transcriptContent: { paddingHorizontal: 24, paddingBottom: 24 },
   transcriptText: { fontSize: 17, lineHeight: 28, color: COLORS.text },
