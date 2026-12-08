@@ -180,3 +180,8 @@ cython_debug/
 /backend/api_server/storage/
 
 /backend/api_server/tests/
+
+# Mobile dependencies and generated Expo files
+/frontend/mobile/node_modules/
+/frontend/mobile/.expo/
+/frontend/mobile/expo-env.d.ts
