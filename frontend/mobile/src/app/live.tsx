@@ -15,7 +15,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { useAudioStream, AudioModule, setAudioModeAsync } from "expo-audio";
 import MicButton from "../components/MicButton";
-import BottomNav from "../components/BottomNav";
 import Glass from "../components/Glass";
 import { BackIcon } from "../components/Icons";
 import RiskSignal, { riskLevel } from "../components/RiskSignal";
@@ -303,9 +302,6 @@ export default function Live() {
         </View>
       </View>
 
-      <View style={styles.bottom}>
-        <BottomNav active="call" />
-      </View>
       <Modal
         visible={showTranscript}
         animationType="slide"
