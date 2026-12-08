@@ -240,7 +240,6 @@ export default function Live() {
           width={pillWidth}
           style={{ opacity: isRecording ? 1 : 0 }}
         >
-          {" "}
           <Text style={styles.pillText} numberOfLines={1}>
             {`Listening...  ${formatTime(seconds)}`}
           </Text>
@@ -287,11 +286,11 @@ export default function Live() {
         {/* ③ 전사 */}
         <View style={[styles.liveArea, compact && styles.liveAreaCompact]}>
           {lastError ? <Text style={styles.error}>{lastError}</Text> : null}
-          {(isRecording || transcript) && (
+          {isRecording || transcript ? (
             <Text style={styles.live} numberOfLines={2}>
               {transcript || "음성을 기다리고 있어요…"}
             </Text>
-          )}
+          ) : null}
           {isRecording || sentCount > 0 || transcript ? (
             <Pressable
               accessibilityRole="button"
