@@ -8,6 +8,8 @@ import {
   Alert,
   Modal,
   ScrollView,
+  Vibration,
+  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
@@ -16,6 +18,7 @@ import MicButton from "../components/MicButton";
 import BottomNav from "../components/BottomNav";
 import Glass from "../components/Glass";
 import { BackIcon } from "../components/Icons";
+import RiskSignal, { riskLevel } from "../components/RiskSignal";
 import { COLORS } from "../theme";
 import {
   CHUNK_MS,
@@ -28,7 +31,20 @@ function formatTime(sec: number) {
   return `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
 }
 
+// 원판(264x255)이 다 보이도록 필요한 최소 공간
+const MIC_NEED_W = 344;
+const MIC_NEED_H = 300;
+
 export default function Live() {
+  const { width: screenW, height: screenH } = useWindowDimensions();
+  const [centerSize, setCenterSize] = useState({ w: 0, h: 0 });
+  // 가운데 칸 크기를 재서 마이크를 그 안에 맞게 줄임 (큰 화면에서는 피그마 크기 그대로)
+  const micScale = centerSize.h
+    ? Math.max(0.55, Math.min(1, centerSize.h / MIC_NEED_H, centerSize.w / MIC_NEED_W))
+    : 1;
+  // 위쪽 Listening 칸: 뒤로가기(50) + 간격(19) + 왼쪽 여백(33) + 오른쪽 여백(16)을 뺀 만큼까지
+  const pillWidth = Math.min(204, screenW - 33 - 50 - 19 - 16);
+  const compact = screenH < 760; // 작은 화면이면 아래 여백 줄이기
   const { stream } = useAudioStream(VOICE_STREAM_OPTIONS);
   const [isRecording, setIsRecording] = useState(false);
   const [seconds, setSeconds] = useState(0);
@@ -36,6 +52,8 @@ export default function Live() {
   const [transcripts, setTranscripts] = useState<string[]>([]);
   const [showTranscript, setShowTranscript] = useState(false);
   const [lastError, setLastError] = useState("");
+  const [riskScore, setRiskScore] = useState<number | null>(null);
+  const level = riskLevel(riskScore);
   const [pulse] = useState(() => new Animated.Value(1));
   const runningRef = useRef(false); // 정지 버튼을 누르면 false → 반복이 멈춤
   const sessionRef = useRef<string | null>(null);
@@ -70,6 +88,11 @@ export default function Live() {
     loop.start();
     return () => loop.stop();
   }, [isRecording, pulse]);
+
+  // 위험 단계로 올라가는 순간 진동 한 번
+  useEffect(() => {
+    if (level === "danger") Vibration.vibrate(500);
+  }, [level]);
 
   // 화면을 나가면 반복 멈추기
   useEffect(
@@ -117,6 +140,7 @@ export default function Live() {
               setSentCount((c) => c + 1);
               const text = r.text?.trim();
               if (text) setTranscripts((previous) => [...previous, text]);
+              if (typeof r.score === "number") setRiskScore(r.score);
             })
             .catch((e) => {
               if (sessionRef.current !== sessionId) return;
@@ -153,6 +177,7 @@ export default function Live() {
     setTranscripts([]);
     setShowTranscript(false);
     setLastError("");
+    setRiskScore(null);
     const sessionId = newSessionId();
     sessionRef.current = sessionId;
     console.info("[voice] recording started");
@@ -178,8 +203,8 @@ export default function Live() {
             <BackIcon />
           </Glass>
         </Pressable>
-        <Glass kind="pill">
-          <Text style={styles.pillText}>
+        <Glass kind="pill" width={pillWidth}>
+          <Text style={styles.pillText} numberOfLines={1}>
             {isRecording
               ? `Listening...  ${formatTime(seconds)}`
               : "Listening..."}
@@ -187,13 +212,25 @@ export default function Live() {
         </Glass>
       </View>
 
-      <View style={styles.center}>
-        <MicButton pulse={pulse} onPress={toggleRecording} />
+      <View
+        style={styles.center}
+        onLayout={(e) =>
+          setCenterSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })
+        }
+      >
+        <MicButton pulse={pulse} onPress={toggleRecording} scale={micScale} />
       </View>
 
-      <View style={styles.texts}>
-        <Text style={styles.title}>
-          {isRecording ? "통화 녹음 중입니다." : "마이크를 눌러 시작하세요"}
+      <View style={[styles.texts, compact && styles.textsCompact]}>
+        {(isRecording || riskScore != null) && (
+          <RiskSignal score={riskScore} width={Math.min(204, screenW - 32)} />
+        )}
+        <Text style={[styles.title, level === "danger" && styles.titleDanger]}>
+          {level === "danger"
+            ? "보이스피싱이 의심돼요"
+            : isRecording
+              ? "통화 녹음 중입니다."
+              : "마이크를 눌러 시작하세요"}
         </Text>
         <Text style={styles.subtitle}>
           스피커폰을 켜고 휴대폰을 가까이 대주세요.
@@ -270,7 +307,9 @@ const styles = StyleSheet.create({
     paddingTop: 30,
   },
   texts: { alignItems: "center", gap: 14, paddingBottom: 64 },
+  textsCompact: { gap: 8, paddingBottom: 20 },
   title: { fontSize: 20, fontWeight: "600", color: COLORS.text },
+  titleDanger: { color: COLORS.danger },
   subtitle: { fontSize: 14, color: "#A8A8A8" },
   live: {
     fontSize: 15,
