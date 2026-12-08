@@ -234,15 +234,15 @@ export default function Live() {
             <BackIcon />
           </Glass>
         </Pressable>
-        <Glass
-          kind="pill"
-          width={pillWidth}
-          style={{ opacity: isRecording ? 1 : 0 }}
-        >
-          <Text style={styles.pillText} numberOfLines={1}>
-            {`Listening...  ${formatTime(seconds)}`}
-          </Text>
-        </Glass>
+        {isRecording ? (
+          <Glass kind="pill" width={pillWidth}>
+            <Text style={styles.pillText} numberOfLines={1}>
+              {`Listening...  ${formatTime(seconds)}`}
+            </Text>
+          </Glass>
+        ) : (
+          <View style={{ width: pillWidth, height: 41 }} />
+        )}
       </View>
 
       <View
