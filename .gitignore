@@ -180,3 +180,7 @@ cython_debug/
 /backend/api_server/storage/
 
 /backend/api_server/tests/
+
+# Downloaded historical ranking; setup_final_model verifies the pinned checksum.
+/llm/url/models/reputation/*.csv
+/llm/url/models/reputation/*.download
