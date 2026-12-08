@@ -59,10 +59,12 @@ type Props = {
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
   onPress?: () => void; // 넣으면 누를 때 살짝 작아짐
+  width?: number; // 화면이 좁을 때 줄인 너비 (없으면 피그마 너비)
 };
 
-export default function Glass({ kind, style, children, onPress }: Props) {
-  const { w, h, r, fill, blur } = GLASS[kind];
+export default function Glass({ kind, style, children, onPress, width }: Props) {
+  const { h, r, fill, blur } = GLASS[kind];
+  const w = width ?? GLASS[kind].w;
   const x = PAD;
   const y = PAD;
   const cx = x + w / 2;
