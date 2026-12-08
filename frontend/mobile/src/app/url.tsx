@@ -15,9 +15,18 @@ export default function Url() {
 
   return (
     <TextAnalyzeForm
-      label="의심되는 링크를 붙여넣어 주세요"
-      placeholder="예) https://example.com"
+      title="URL 검사"
+      label={"의심되는 링크를\n붙여넣어 주세요"}
+      subtitle="사이트에 들어가지 않고 안전하게 확인해요"
+      placeholder="https://"
       keyboardType="url"
+      buttonLabel="검사하기"
+      warningsTitle="이런 링크는 특히 조심하세요"
+      warnings={[
+        "bit.ly 같은 짧은 주소",
+        "은행·택배사 이름과 비슷한 가짜 주소",
+        "앱(.apk) 설치를 요구하는 링크",
+      ]}
       onSubmit={onSubmit}
     />
   );

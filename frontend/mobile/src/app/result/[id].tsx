@@ -1,16 +1,13 @@
 import { useEffect, useState } from "react";
-import {
-  View,
-  Text,
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Alert,
-  ScrollView,
-} from "react-native";
-import { useLocalSearchParams, router } from "expo-router";
+import { View, Text, ActivityIndicator, StyleSheet, Alert, ScrollView, Linking } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useLocalSearchParams, router, Stack } from "expo-router";
 import { waitForResult, AnalysisResult } from "../../api/client";
 import ResultCard from "../../components/ResultCard";
+import ScreenHeader from "../../components/ScreenHeader";
+import GlassCard from "../../components/GlassCard";
+import PrimaryButton from "../../components/PrimaryButton";
+import { COLORS } from "../../theme";
 
 export default function Result() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,10 +22,7 @@ export default function Result() {
         if (cancelled) return;
         setResult(r);
         if (r.risk_level === "high") {
-          Alert.alert(
-            "🚨 위험 경고",
-            `${r.summary}\n\n${r.recommendation ?? ""}`,
-          );
+          Alert.alert("🚨 위험 경고", `${r.summary}\n\n${r.recommendation ?? ""}`);
         }
       })
       .catch((e) => !cancelled && setError(e.message));
@@ -38,54 +32,51 @@ export default function Result() {
     };
   }, [id]);
 
-  if (error) {
-    return (
-      <View style={styles.center}>
-        <Text style={styles.errorText}>😢 {error}</Text>
-      </View>
-    );
-  }
-
-  if (!result) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" />
-        <Text style={styles.loadingText}>분석 중이에요...</Text>
-      </View>
-    );
-  }
-
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <ResultCard result={result} />
-      <Pressable style={styles.button} onPress={() => router.replace("/")}>
-        <Text style={styles.buttonText}>처음으로</Text>
-      </Pressable>
-    </ScrollView>
+    <SafeAreaView style={styles.container}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ScreenHeader title="분석 결과" />
+
+      {error ? (
+        <View style={styles.center}>
+          <GlassCard style={styles.msgCard}>
+            <Text style={styles.errorTitle}>분석하지 못했어요</Text>
+            <Text style={styles.errorText}>{error}</Text>
+          </GlassCard>
+        </View>
+      ) : !result ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={COLORS.mic} />
+          <Text style={styles.loadingText}>분석 중이에요...</Text>
+        </View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <ResultCard result={result} />
+        </ScrollView>
+      )}
+
+      <View style={styles.bottom}>
+        <PrimaryButton
+          label="처음으로"
+          onPress={() => router.replace("/")}
+          variant={result?.risk_level === "high" ? "secondary" : "primary"}
+          style={{ flex: 1 }}
+        />
+        {result?.risk_level === "high" ? (
+          <PrimaryButton label="112 신고하기" onPress={() => Linking.openURL("tel:112")} style={{ flex: 1 }} />
+        ) : null}
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    backgroundColor: "#F5F7FA",
-  },
-  loadingText: { fontSize: 16, color: "#4B5563" },
-  errorText: {
-    fontSize: 16,
-    color: "#DC2626",
-    padding: 20,
-    textAlign: "center",
-  },
-  container: { padding: 20, gap: 16, backgroundColor: "#F5F7FA", flexGrow: 1 },
-  button: {
-    backgroundColor: "#2563EB",
-    borderRadius: 12,
-    padding: 16,
-    alignItems: "center",
-  },
-  buttonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  container: { flex: 1, backgroundColor: COLORS.bg },
+  scroll: { padding: 24 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 },
+  loadingText: { fontSize: 16, color: "#8A8478" },
+  msgCard: { padding: 22, alignSelf: "stretch", alignItems: "center", gap: 6 },
+  errorTitle: { fontSize: 18, fontWeight: "700", color: COLORS.text },
+  errorText: { fontSize: 14, color: "#B42318", textAlign: "center" },
+  bottom: { flexDirection: "row", gap: 10, paddingHorizontal: 24, paddingBottom: 16, paddingTop: 8 },
 });
