@@ -90,3 +90,64 @@ API 검사는 기존 공용 앱의 URL 경로를 사용하며 SMS 모델의 성�
 
 출처: [Tranco GVWK](https://tranco-list.eu/list/GVWK),
 [PhreshPhish](https://huggingface.co/datasets/phreshphish/phreshphish) (CC-BY-4.0, Dalton et al.).
+
+## 추가 그룹 교차검증 — 2026-12-09
+
+현재 모델과 임계값은 유지한 채, 고정된 46개 특징·XGBoost 500개 트리·깊이 7·seed 42로
+개발 자료 443,191건을 5-fold 평가했습니다. 출처/정답 비율을 고려한 그룹 분할이며,
+같은 도메인·페이지 해시·정규화 URL 해시로 이어지는 자료는 한 그룹에 둡니다.
+각 바깥 학습 fold 안의 20% 그룹을 임계값 검증에 사용하고, 나머지 그룹으로 학습합니다.
+출처/정답별 학습 가중치는 학습 부분만으로 계산합니다. 바깥 검증 fold와 기존 테스트
+113,957건은 학습·임계값 선택에서 제외했습니다.
+
+| 지표 | 5-fold 평균 | 표본 표준편차(ddof=1) |
+|---|---:|---:|
+| F1 | 75.57% | 7.41%p |
+| 피싱 탐지율 | 63.76% | 9.38%p |
+| 정상 오탐률 | 4.08% | 0.89%p |
+
+이는 fold의 산술평균이며, 전체 OOF 예측의 혼동행렬을 합산한 F1 75.90%와 다릅니다.
+F1은 62.54~80.61%로 변동했고, 한 fold의 오탐률은 5.57%였습니다. 내부 검증의 5% 제한은
+새 fold에서 보장되는 운영 상한이 아닙니다. 단일 모델 seed를 유지했으므로 여러 seed의 변동성
+평가는 아니며, 표준편차를 신뢰구간으로 해석하지 않습니다.
+
+별도 실험 후보는 개발 그룹 80%의 344,934건으로 학습하고, 나머지 그룹의 98,257건으로
+임계값 0.71801144를 골랐습니다. 기존 테스트의 F1 78.40% / 탐지율 69.02% / 오탐률 4.67%는
+위 교차검증 평균과 별도입니다. 현재 모델은 전체 테스트 기준 76.78% / 65.93% / 3.85%이며,
+새 후보는 오탐도 늘었습니다. 새 후보·fold 모델은 배포하지 않았고 이 브랜치에도 포함하지 않습니다.
+
+특징과 모델 설정은 과거 실험에서 고른 상태를 고정했습니다. 이번 결과는 전체 모델 선택에 대한
+중첩 CV나 처음 보는 자료의 독립 최종 평가가 아닌, 기존 공개 자료에서의 추가 안정성 검사입니다.
+고정된 2019년 순위와 적고 불균형한 한국어 자료의 한계도 남아 있습니다.
+
+- [fold별·출처별 결과와 실행 환경/코드 해시](evaluation/group_cv_20261209.json)
+- [저장된 예측 재계산 및 분할·체크섬 감사](evaluation/group_cv_20261209_audit.json)
+- 누수·임계값 검사 5개 통과. 감사는 OOF 각 행의 1회 평가, 그룹 분리, 혼동행렬·평균·표준편차와 기존 모델 체크섬을 확인했습니다.
+- `cross_validate.py`가 `train_normalization.py`와 `train_recent_urls.py`의 고정 공통 함수를 사용합니다.
+
+### 재실행 조건
+
+연구용 가상환경을 별도로 사용합니다. `requirements-cross-validation.txt`는 실험 버전을 고정하므로
+운영 URL/SMS 가상환경에 덮어 설치하지 않습니다. 다음 입력은 기존 연구 폴더에서 준비해야 하며,
+대용량 캐시·원본 데이터·실험 가중치는 Git에 포함하지 않습니다.
+
+```text
+data/url_html/enhanced_feature_cache/features.npz
+data/url_html/enhanced_feature_cache/metadata.parquet
+data/url_html/enhanced_feature_cache/manifest.json
+data/url_html/phreshphish/eval.jsonl  # 기존에 살펴본 도메인 제외용 메타데이터
+```
+
+캐시 체크섬과 기존 분할 규모가 다르면 중단합니다. 새 실험에서는 모델 파일을 보존할 수 있도록
+아티팩트 폴더와 보고서 경로를 모두 새 이름으로 지정합니다.
+
+```powershell
+py -3.12 -m venv .venv-cv
+.\.venv-cv\Scripts\python.exe -m pip install -r llm/url/requirements-cross-validation.txt
+.\.venv-cv\Scripts\python.exe -m unittest discover -s tests -p test_url_cross_validation.py -v
+.\.venv-cv\Scripts\python.exe -m llm.url.cross_validate --artifacts data/url_html/group_cv_local --output llm/url/evaluation/group_cv_local.json --plan-only
+.\.venv-cv\Scripts\python.exe -m llm.url.cross_validate --artifacts data/url_html/group_cv_local --output llm/url/evaluation/group_cv_local.json
+```
+
+`.gitattributes`는 실험 소스의 LF와 원본 보고서 바이트를 보존해 감사 체크섬이 checkout 방식에 따라
+달라지지 않도록 합니다. 과거 보고서에 기록된 `not_deployed` 등의 상태는 해당 실험 시점의 기록입니다.

@@ -184,3 +184,7 @@ cython_debug/
 # Downloaded historical ranking; setup_final_model verifies the pinned checksum.
 /llm/url/models/reputation/*.csv
 /llm/url/models/reputation/*.download
+
+# Offline CV inputs, experimental models and isolated research environment.
+/data/url_html/
+/.venv-cv/
